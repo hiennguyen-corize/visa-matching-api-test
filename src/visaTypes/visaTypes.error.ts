@@ -1,0 +1,4 @@
+export const visaTypeError = {
+  NAME_ALREADY_EXISTS: 'NAME_ALREADY_EXISTS',
+  VISA_TYPE_NOT_FOUND: 'VISA_TYPE_NOT_FOUND',
+};

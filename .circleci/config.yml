@@ -1,0 +1,314 @@
+version: 2.1
+
+orbs:
+  node: circleci/node@7.1.0
+  slack: circleci/slack@4.8.1
+
+jobs:
+  build_and_test:
+    docker:
+      - image: cimg/node:22.15
+      - image: cimg/postgres:14.17
+        environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: admin
+          POSTGRES_DB: visa-matching-test
+    environment:
+      NODE_ENV: test
+      POSTGRES_TEST_URI: postgresql://postgres:admin@localhost:5432/visa-matching-test
+    steps:
+      - checkout
+      - run:
+          name: Load environment variables
+          command: |
+            echo 'export $(grep -v "POSTGRES_TEST_URI" .env.example \
+                        | grep -v "NODE_ENV" \
+                        | grep -v "TWILIO_ACCOUNT_SID" \
+                        | grep -v "TWILIO_API_KEY" \
+                        | grep -v "TWILIO_API_SECRET" \
+                        | grep -v "TWILIO_SERVICE_SID" \
+                        | grep -v "STRIPE_SECRET_KEY" \
+                        | grep -v "CRON_REMIND_PAYMENT_DUE_DATE" \
+                        | grep -v "CRON_CHECK_TRANSFER_DUE_DATE" \
+                        | xargs)' >> "$BASH_ENV"
+      - run:
+          name: Waiting for PostgreSQL to be ready
+          command: dockerize -wait tcp://localhost:5432 -timeout 1m
+      - node/install-packages
+      - run:
+          name: Unit test
+          command: npm run test
+      - run:
+          name: Integration test
+          command: npm run test:e2e
+      - slack/notify:
+          event: fail
+          custom: |
+            {
+              "attachments": [
+                {
+                  "color": "#f44336",
+                  "blocks": [
+                    {
+                      "type": "header",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Test Failed! :x:",
+                        "emoji": true
+                      }
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Project: *\n${CIRCLE_PROJECT_REPONAME}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Job: *\n${CIRCLE_JOB}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Branch: *\n${CIRCLE_BRANCH}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Author: *\n${CIRCLE_USERNAME}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "actions",
+                      "elements": [
+                        {
+                          "type": "button",
+                          "text": {
+                            "type": "plain_text",
+                            "text": "View Job :eyes:",
+                            "emoji": true
+                          },
+                          "url": "${CIRCLE_BUILD_URL}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+      - slack/notify:
+          event: pass
+          custom: |
+            {
+              "attachments": [
+                {
+                  "color": "#4caf50",
+                  "blocks": [
+                    {
+                      "type": "header",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "All Tests Pass! :tada:",
+                        "emoji": true
+                      }
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Project: *\n${CIRCLE_PROJECT_REPONAME}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Job: *\n${CIRCLE_JOB}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Branch: *\n${CIRCLE_BRANCH}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Author: *\n${CIRCLE_USERNAME}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "actions",
+                      "elements": [
+                        {
+                          "type": "button",
+                          "text": {
+                            "type": "plain_text",
+                            "text": "View Job :eyes:",
+                            "emoji": true
+                          },
+                          "url": "${CIRCLE_BUILD_URL}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+  deploy-staging:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - add_ssh_keys:
+          fingerprints:
+            - $SSH_KEY_FINGERPRINT
+      - run:
+          name: Test SSH to Ubuntu Server
+          command: ssh -o StrictHostKeyChecking=no ubuntu@$STAGING_SERVER_IP "echo '✅ SSH OK'"
+      - run:
+          name: Deploy to Staging Server
+          command: |
+            ssh -o StrictHostKeyChecking=no ubuntu@$STAGING_SERVER_IP "
+              export SLACK_ACCESS_TOKEN=${SLACK_ACCESS_TOKEN} && \
+              cd $PATH_VISA_API && \
+              chmod +x deploy.sh && \
+              ./deploy.sh
+            "
+      - slack/notify:
+          event: fail
+          custom: |
+            {
+              "attachments": [
+                {
+                  "color": "#F44336",
+                  "blocks": [
+                    {
+                      "type": "header",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Prepare Deploy Staging Failed! :x:",
+                        "emoji": true
+                      }
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Project: *\n${CIRCLE_PROJECT_REPONAME}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Job: *\n${CIRCLE_JOB}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Branch: *\n${CIRCLE_BRANCH}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Author: *\n${CIRCLE_USERNAME}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "actions",
+                      "elements": [
+                        {
+                          "type": "button",
+                          "text": {
+                            "type": "plain_text",
+                            "text": "View Job :eyes:",
+                            "emoji": true
+                          },
+                          "url": "${CIRCLE_BUILD_URL}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+      - slack/notify:
+          event: pass
+          custom: |
+            {
+              "attachments": [
+                {
+                  "color": "#4CAF50",
+                  "blocks": [
+                    {
+                      "type": "header",
+                      "text": {
+                        "type": "plain_text",
+                        "text": "Prepare Deploy Staging Pass! :tada:",
+                        "emoji": true
+                      }
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Project: *\n${CIRCLE_PROJECT_REPONAME}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Job: *\n${CIRCLE_JOB}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "section",
+                      "fields": [
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Branch: *\n${CIRCLE_BRANCH}"
+                        },
+                        {
+                          "type": "mrkdwn",
+                          "text": "*Author: *\n${CIRCLE_USERNAME}"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "actions",
+                      "elements": [
+                        {
+                          "type": "button",
+                          "text": {
+                            "type": "plain_text",
+                            "text": "View Job :eyes:",
+                            "emoji": true
+                          },
+                          "url": "${CIRCLE_BUILD_URL}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+workflows:
+  visa_matching_api:
+    jobs:
+      - build_and_test:
+          context: visa-matching
+      - deploy-staging:
+          requires:
+            - build_and_test
+          context: visa-matching
+          filters:
+            branches:
+              only: staging
