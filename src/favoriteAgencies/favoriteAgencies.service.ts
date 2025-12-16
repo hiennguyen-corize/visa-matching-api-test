@@ -32,6 +32,10 @@ export class FavoriteAgenciesService {
   ): Promise<GetFavoriteAgenciesResponseDto> {
     const { limit, page } = query;
 
+    // Validate pagination parameters
+    const validatedLimit = Math.max(1, Math.min(limit, 100)); // Ensure limit is between 1 and 100
+    const validatedPage = Math.max(1, page); // Ensure page is at least 1
+
     const userFavorites = await this.favoriteAgencyRepo.findOne({
       where: { user: { id: userId } },
     });
@@ -40,19 +44,22 @@ export class FavoriteAgenciesService {
       return {
         items: [],
         meta: {
-          currentPage: page,
+          currentPage: validatedPage,
           ...PAGINATE_EMPTY_META,
-          itemsPerPage: limit,
+          itemsPerPage: validatedLimit,
         },
       };
     }
 
     const totalItems = userFavorites.favoriteAgencyIds.length;
-    const totalPages = Math.ceil(totalItems / limit);
-    const offset = (page - 1) * limit;
+    const totalPages = Math.ceil(totalItems / validatedLimit);
+    const offset = (validatedPage - 1) * validatedLimit;
+    
+    // Ensure offset doesn't exceed array length
+    const safeOffset = Math.min(offset, totalItems);
     const idsToFetch = userFavorites.favoriteAgencyIds.slice(
-      offset,
-      offset + limit,
+      safeOffset,
+      safeOffset + validatedLimit,
     );
 
     const agencies = await this.agencyService.findByIds(idsToFetch);
@@ -60,9 +67,9 @@ export class FavoriteAgenciesService {
     return {
       items: agencies,
       meta: {
-        currentPage: page,
+        currentPage: validatedPage,
         itemCount: agencies.length,
-        itemsPerPage: limit,
+        itemsPerPage: validatedLimit,
         totalItems,
         totalPages,
       },
