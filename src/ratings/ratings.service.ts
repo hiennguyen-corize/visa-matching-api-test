@@ -198,6 +198,27 @@ export class RatingsService {
     payload: CreateRatingRequestDto,
   ): Promise<Rating> {
     const { agencyId, consultationRequestId, star, comment } = payload;
+    
+    // Validate star rating (must be between 1 and 5)
+    if (!star || star < 1 || star > 5 || !Number.isInteger(star)) {
+      throw new BadRequestException(
+        'Star rating must be an integer between 1 and 5',
+      );
+    }
+
+    // Validate comment length (max 1000 characters, min 10)
+    const trimmedComment = comment?.trim() || '';
+    if (trimmedComment.length < 10) {
+      throw new BadRequestException(
+        'Comment must be at least 10 characters long',
+      );
+    }
+    if (trimmedComment.length > 1000) {
+      throw new BadRequestException(
+        'Comment must not exceed 1000 characters',
+      );
+    }
+
     const userAgency = await this.userRepository.findOne({
       where: { agency: { id: agencyId } },
       relations: ['agency'],
@@ -230,7 +251,7 @@ export class RatingsService {
       consultationRequestId,
     );
 
-    const formattedComment = normalizeString(comment);
+    const formattedComment = normalizeString(trimmedComment);
 
     const newRating = this.ratingRepository.create({
       star,
